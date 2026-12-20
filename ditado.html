@@ -106,7 +106,7 @@
 
   // ---------- reconhecimento de voz ----------
   // fecha sozinho depois de um tempo de silêncio (ajuste aqui)
-  var SILENCIO_MS = 2000, ESPERA_INICIAL_MS = 9000, LIMIAR_VOZ = 0.12, MSG_OUVINDO = 'Ouvindo. Enter envia, Esc cancela.';
+  var SILENCIO_MS = 2000, ESPERA_INICIAL_MS = 9000, MSG_OUVINDO = 'Ouvindo (v3). Enter envia, Esc cancela.';
   var iniciouEm = Date.now(), ultimaFala = 0, houveTexto = false, encerrando = false;
   var impulso = 0; // usado nas barras se o navegador não deixar medir o som
   function iniciarReconhecimento() {
@@ -125,7 +125,7 @@
       mostrarTexto(base + conf, resto);
       impulso = 0.35 + Math.random() * 0.5;
       houveTexto = true;
-      if (!analisador || !ultimaFala) ultimaFala = Date.now(); // com o medidor, quem manda é o volume real
+      ultimaFala = Date.now(); // chegou palavra nova: ainda está falando
       enviar(false);
     };
     rec.onerror = function (e) {
@@ -229,7 +229,6 @@
     if (t - ultimo > 55) {
       ultimo = t;
       var n = ativo ? nivel() : 0, anterior = historico[historico.length - 1] || 0;
-      if (ativo && analisador && n > LIMIAR_VOZ) ultimaFala = Date.now();
       historico.push(Math.max(n, anterior * 0.78)); historico.shift();
     }
     desenhar();
