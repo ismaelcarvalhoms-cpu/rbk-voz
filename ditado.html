@@ -13,28 +13,29 @@
   .mudo { color:var(--mudo); font-size:.92rem; margin:6px 0; }
   textarea { width:100%; min-height:220px; margin:10px 0; background:var(--painel); color:var(--texto); border:1px solid var(--linha); border-radius:6px; padding:12px; font:inherit; resize:vertical; }
   .acoes { display:flex; gap:10px; flex-wrap:wrap; }
-  button { font:inherit; font-weight:600; border:0; border-radius:6px; padding:12px 18px; cursor:pointer; background:var(--acento); color:#0c1412; }
+  button { font:inherit; font-weight:600; border:0; border-radius:6px; padding:12px 24px; cursor:pointer; background:var(--ruim); color:#1c0d09; }
   button.sec { background:transparent; color:var(--texto); border:1px solid var(--linha); }
-  button.gravando { background:var(--ruim); color:#1c0d09; }
+  button[hidden] { display:none; }
   :focus-visible { outline:2px solid var(--acento); outline-offset:2px; }
 </style>
 </head>
 <body>
 <main>
   <h1>Ditado por voz</h1>
-  <p class="mudo" id="estado">Toque em Começar a ditar e fale.</p>
+  <p class="mudo" id="estado">Iniciando o microfone…</p>
   <textarea id="txt" placeholder="O texto aparece aqui enquanto você fala"></textarea>
   <div class="acoes">
-    <button id="go">Começar a ditar</button>
-    <button class="sec" id="fim">Concluir e enviar</button>
-    <button class="sec" id="cp">Copiar</button>
+    <button id="parar" type="button">Parar</button>
+    <button id="cp" class="sec" type="button" hidden>Copiar texto</button>
+    <button id="de-novo" class="sec" type="button" hidden>Ditar de novo</button>
   </div>
   <p class="mudo">Para pontuar, diga: vírgula, ponto final, ponto de interrogação, dois pontos ou nova linha.</p>
 </main>
 <script>
   var txt = document.getElementById('txt'), estado = document.getElementById('estado'),
-      go = document.getElementById('go'), fim = document.getElementById('fim'), cp = document.getElementById('cp'),
-      Rec = window.SpeechRecognition || window.webkitSpeechRecognition, rec = null, ouvindo = false, base = '', final = '';
+      parar = document.getElementById('parar'), cp = document.getElementById('cp'), denovo = document.getElementById('de-novo'),
+      Rec = window.SpeechRecognition || window.webkitSpeechRecognition,
+      rec = null, ativo = false, enviadoFinal = false, base = '', final = '';
 
   function pontuar(t) {
     return t.replace(/\s*\bponto de interrogação\b/gi, '?').replace(/\s*\bponto de exclamação\b/gi, '!')
@@ -52,6 +53,13 @@
     return false;
   }
 
+  function terminar() { // manda o texto final uma única vez
+    if (enviadoFinal) return true;
+    var ok = enviar(true);
+    if (ok) enviadoFinal = true;
+    return ok;
+  }
+
   function iniciar() {
     if (!Rec) { estado.textContent = 'Este navegador não tem ditado por voz. Use o Chrome.'; return; }
     base = txt.value ? txt.value.replace(/\s+$/, '') + ' ' : ''; final = '';
@@ -65,30 +73,40 @@
       enviar(false);
     };
     rec.onerror = function (e) {
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed')
-        estado.textContent = 'Permita o microfone: toque no cadeado, ao lado do endereço, e libere o microfone. Depois toque em Começar a ditar.';
-      else if (e.error !== 'no-speech' && e.error !== 'aborted') estado.textContent = 'Erro no microfone: ' + e.error;
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        ativo = false;
+        estado.textContent = 'Permita o microfone: toque no cadeado, ao lado do endereço, e libere o microfone. Depois toque em Ditar de novo.';
+        parar.hidden = true; denovo.hidden = false;
+      } else if (e.error !== 'no-speech' && e.error !== 'aborted') { estado.textContent = 'Erro no microfone: ' + e.error; }
     };
-    rec.onend = function () {
-      ouvindo = false; go.textContent = 'Continuar a ditar'; go.classList.remove('gravando');
-      if (estado.textContent.indexOf('Ouvindo') === 0) estado.textContent = 'Ditado parado. Você pode editar o texto, continuar ou concluir.';
+    rec.onend = function () { // o Chrome encerra sozinho após pausas longas: reinicia enquanto você não tocar em Parar
+      if (ativo) { try { iniciar(); } catch (e) {} }
     };
-    rec.start(); ouvindo = true; go.textContent = 'Parar'; go.classList.add('gravando');
+    rec.start(); ativo = true; enviadoFinal = false;
+    parar.hidden = false; denovo.hidden = true; cp.hidden = true;
     estado.textContent = 'Ouvindo… fale agora.';
   }
 
-  go.onclick = function () { if (ouvindo) rec.stop(); else iniciar(); };
-  fim.onclick = function () {
-    if (ouvindo) rec.stop();
-    if (enviar(true)) window.close();
-    else estado.textContent = 'Não consegui enviar para o DESKTOP RBK. Toque em Copiar e cole lá na caixa de texto.';
+  parar.onclick = function () {
+    ativo = false;
+    try { rec.stop(); } catch (e) {}
+    if (terminar()) { window.close(); return; }
+    estado.textContent = 'Não consegui enviar para o DESKTOP RBK. Toque em Copiar texto e cole lá na caixa.';
+    parar.hidden = true; cp.hidden = false; denovo.hidden = false;
   };
+
+  denovo.onclick = function () { try { iniciar(); } catch (e) {} };
+
   cp.onclick = function () {
     txt.select();
     (navigator.clipboard ? navigator.clipboard.writeText(txt.value) : Promise.reject()).catch(function () { document.execCommand('copy'); })
       .then(function () { estado.textContent = 'Texto copiado.'; });
   };
-  window.addEventListener('load', function () { try { iniciar(); } catch (e) {} });
+
+  // se você fechar a janela no X em vez de tocar em Parar, o texto final também é enviado
+  window.addEventListener('pagehide', function () { ativo = false; try { rec.stop(); } catch (e) {} terminar(); });
+
+  window.addEventListener('load', function () { try { iniciar(); } catch (e) { estado.textContent = 'Não consegui iniciar o microfone: ' + e.message; } });
 </script>
 </body>
 </html>
