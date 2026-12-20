@@ -105,6 +105,9 @@
   }
 
   // ---------- reconhecimento de voz ----------
+  // fecha sozinho depois de um tempo de silêncio (ajuste aqui)
+  var SILENCIO_MS = 2000, ESPERA_INICIAL_MS = 9000, LIMIAR_VOZ = 0.12, MSG_OUVINDO = 'Ouvindo. Enter envia, Esc cancela.';
+  var iniciouEm = Date.now(), ultimaFala = 0, houveTexto = false, encerrando = false;
   var impulso = 0; // usado nas barras se o navegador não deixar medir o som
   function iniciarReconhecimento() {
     if (!Rec) { estado.textContent = 'Este navegador não tem ditado por voz. Use o Chrome.'; modoParado(); return; }
@@ -121,6 +124,8 @@
       textoAtual = base + tudo;
       mostrarTexto(base + conf, resto);
       impulso = 0.35 + Math.random() * 0.5;
+      houveTexto = true;
+      if (!analisador || !ultimaFala) ultimaFala = Date.now(); // com o medidor, quem manda é o volume real
       enviar(false);
     };
     rec.onerror = function (e) {
@@ -133,18 +138,27 @@
       if (ativo) { try { iniciarReconhecimento(); } catch (e) {} }
     };
     rec.start(); ativo = true; enviadoFinal = false;
-    modoOuvindo(); estado.textContent = 'Ouvindo. Enter envia, Esc cancela.';
+    modoOuvindo(); estado.textContent = MSG_OUVINDO;
   }
 
   function pararEEnviar() {
-    ativo = false;
+    if (encerrando) return;
+    encerrando = true; ativo = false;
     try { rec.stop(); } catch (e) {}
-    if (terminar()) { window.close(); return; }
-    modoParado(); cp.hidden = false;
-    estado.textContent = 'Não consegui enviar ao app.';
+    estado.textContent = 'Enviando…';
+    setTimeout(function () { // dá um instante para o Chrome entregar as últimas palavras
+      if (cancelado) return;
+      if (terminar()) { window.close(); return; }
+      encerrando = false; modoParado(); cp.hidden = false;
+      estado.textContent = 'Não consegui enviar ao app.';
+    }, 350);
   }
 
-  botao.onclick = function () { if (ativo) pararEEnviar(); else { try { iniciarReconhecimento(); } catch (e) {} } };
+  botao.onclick = function () {
+    if (ativo) { pararEEnviar(); return; }
+    encerrando = false; iniciouEm = Date.now(); houveTexto = false; ultimaFala = 0;
+    try { iniciarReconhecimento(); } catch (e) {}
+  };
 
   cp.onclick = function () {
     var t = textoAtual.trim();
@@ -215,6 +229,7 @@
     if (t - ultimo > 55) {
       ultimo = t;
       var n = ativo ? nivel() : 0, anterior = historico[historico.length - 1] || 0;
+      if (ativo && analisador && n > LIMIAR_VOZ) ultimaFala = Date.now();
       historico.push(Math.max(n, anterior * 0.78)); historico.shift();
     }
     desenhar();
@@ -239,8 +254,23 @@
     liberarMedidor();
   });
 
+  setInterval(function () {
+    if (!ativo || encerrando) return;
+    var agora = Date.now();
+    if (houveTexto) {
+      var parado = agora - ultimaFala;
+      if (parado >= SILENCIO_MS) pararEEnviar();
+      else if (parado >= 1200) estado.textContent = 'Silêncio… vou enviar.';
+      else if (estado.textContent !== MSG_OUVINDO) estado.textContent = MSG_OUVINDO;
+    } else if (agora - iniciouEm >= ESPERA_INICIAL_MS) { // ninguém falou: fecha sem enviar
+      cancelado = true; ativo = false;
+      try { rec.stop(); } catch (e) {}
+      window.close();
+    }
+  }, 200);
+
   window.addEventListener('load', function () {
-    window.focus(); ajustarTela(); requestAnimationFrame(laco);
+    iniciouEm = Date.now(); window.focus(); ajustarTela(); requestAnimationFrame(laco);
     iniciarMedidor();
     try { iniciarReconhecimento(); } catch (e) { estado.textContent = 'Não consegui iniciar o microfone: ' + e.message; modoParado(); }
   });
