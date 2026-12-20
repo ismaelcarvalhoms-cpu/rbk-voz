@@ -3,39 +3,60 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ditado por voz - DESKTOP RBK</title>
+<title>Ditado por voz</title>
 <style>
-  :root { --fundo:#14181c; --painel:#1d2329; --linha:#2f3841; --texto:#e8edf1; --mudo:#93a1ad; --acento:#4fb3a5; --ruim:#e0735f; }
+  :root { --fundo:#101418; --painel:#1b2127; --linha:#2b343d; --texto:#e8edf1; --mudo:#8d9ba7; --acento:#4fb3a5; --ruim:#e0735f; }
   * { box-sizing: border-box; }
-  body { margin:0; background:var(--fundo); color:var(--texto); font:16px/1.5 system-ui, sans-serif; }
-  main { max-width:560px; margin:0 auto; padding:20px 16px; }
-  h1 { font-size:1.3rem; margin:0 0 4px; }
-  .mudo { color:var(--mudo); font-size:.92rem; margin:6px 0; }
-  textarea { width:100%; min-height:220px; margin:10px 0; background:var(--painel); color:var(--texto); border:1px solid var(--linha); border-radius:6px; padding:12px; font:inherit; resize:vertical; }
-  .acoes { display:flex; gap:10px; flex-wrap:wrap; }
-  button { font:inherit; font-weight:600; border:0; border-radius:6px; padding:12px 24px; cursor:pointer; background:var(--ruim); color:#1c0d09; }
-  button.sec { background:transparent; color:var(--texto); border:1px solid var(--linha); }
-  button[hidden] { display:none; }
-  :focus-visible { outline:2px solid var(--acento); outline-offset:2px; }
+  html, body { height:100%; }
+  body { margin:0; background:var(--fundo); color:var(--texto); font:15px/1.45 system-ui, sans-serif; display:flex; align-items:center; justify-content:center; padding:14px; overflow:hidden; }
+  .cartao { width:100%; max-width:420px; display:flex; flex-direction:column; gap:12px; }
+
+  /* cápsula: botão redondo + barras do som */
+  .pilula { display:flex; align-items:center; gap:14px; background:var(--painel); border:1px solid var(--linha); border-radius:999px; padding:8px 22px 8px 8px; }
+  .botao { flex:none; width:52px; height:52px; border-radius:50%; border:0; cursor:pointer; background:var(--ruim); color:#1c0d09; display:grid; place-items:center; position:relative; }
+  .botao.parado { background:var(--acento); color:#0c1412; }
+  .botao svg { width:22px; height:22px; fill:currentColor; }
+  .botao.ouvindo::after { content:''; position:absolute; inset:0; border-radius:50%; border:2px solid var(--ruim); opacity:0; animation:pulso 1.8s ease-out infinite; }
+  @keyframes pulso { from { transform:scale(1); opacity:.6; } to { transform:scale(1.45); opacity:0; } }
+  @media (prefers-reduced-motion: reduce) { .botao.ouvindo::after { animation:none; } }
+  #onda { flex:1; min-width:0; height:44px; display:block; }
+  :focus-visible { outline:2px solid var(--acento); outline-offset:3px; }
+
+  /* legenda: só as últimas palavras, entrando uma a uma */
+  .legenda { height:2em; display:flex; justify-content:flex-end; align-items:center; gap:.32em; overflow:hidden; white-space:nowrap; padding:0 8px; font-size:1.2rem;
+    -webkit-mask-image:linear-gradient(to right, transparent, #000 30%); mask-image:linear-gradient(to right, transparent, #000 30%); }
+  .legenda:empty { justify-content:flex-start; -webkit-mask-image:none; mask-image:none; }
+  .legenda:empty::before { content:attr(data-vazio); color:var(--mudo); font-size:.95rem; }
+  .palavra { flex:none; animation:entra .28s ease-out; }
+  .palavra.parcial { color:var(--mudo); }
+  @keyframes entra { from { opacity:0; transform:translateY(7px); } to { opacity:1; transform:none; } }
+  @media (prefers-reduced-motion: reduce) { .palavra { animation:none; } }
+
+  .rodape { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:0 6px; color:var(--mudo); font-size:.85rem; min-height:1.6em; }
+  #cp { flex:none; white-space:nowrap; background:transparent; color:var(--texto); border:1px solid var(--linha); border-radius:999px; padding:4px 14px; font:inherit; font-size:.85rem; cursor:pointer; }
+  #cp[hidden] { display:none; }
 </style>
 </head>
 <body>
-<main>
-  <h1>Ditado por voz</h1>
-  <p class="mudo" id="estado">Iniciando o microfone…</p>
-  <textarea id="txt" placeholder="O texto aparece aqui enquanto você fala"></textarea>
-  <div class="acoes">
-    <button id="parar" type="button">Parar</button>
-    <button id="cp" class="sec" type="button" hidden>Copiar texto</button>
-    <button id="de-novo" class="sec" type="button" hidden>Ditar de novo</button>
+<main class="cartao">
+  <div class="pilula">
+    <button id="botao" class="botao" type="button" aria-label="Parar e enviar"></button>
+    <canvas id="onda" aria-hidden="true"></canvas>
   </div>
-  <p class="mudo">Para pontuar, diga: vírgula, ponto final, ponto de interrogação, dois pontos ou nova linha.</p>
+  <div id="legenda" class="legenda" data-vazio="Fale agora…"></div>
+  <div class="rodape">
+    <span id="estado" aria-live="polite">Iniciando o microfone…</span>
+    <button id="cp" type="button" hidden>Copiar texto</button>
+  </div>
 </main>
 <script>
-  var txt = document.getElementById('txt'), estado = document.getElementById('estado'),
-      parar = document.getElementById('parar'), cp = document.getElementById('cp'), denovo = document.getElementById('de-novo'),
-      Rec = window.SpeechRecognition || window.webkitSpeechRecognition,
-      rec = null, ativo = false, enviadoFinal = false, base = '', final = '';
+  var $ = function (id) { return document.getElementById(id); };
+  var botao = $('botao'), tela = $('onda'), caixa = $('legenda'), estado = $('estado'), cp = $('cp');
+  var ICONE_PARAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>';
+  var ICONE_MIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2z"/></svg>';
+
+  var Rec = window.SpeechRecognition || window.webkitSpeechRecognition,
+      rec = null, ativo = false, enviadoFinal = false, cancelado = false, base = '', final = '', textoAtual = '';
 
   function pontuar(t) {
     return t.replace(/\s*\bponto de interrogação\b/gi, '?').replace(/\s*\bponto de exclamação\b/gi, '!')
@@ -43,16 +64,39 @@
       .replace(/\s*\b(?:nova linha|novo parágrafo)\b\s*/gi, '\n');
   }
 
+  // ---------- aparência dos estados ----------
+  function modoOuvindo() {
+    botao.className = 'botao ouvindo'; botao.innerHTML = ICONE_PARAR;
+    botao.setAttribute('aria-label', 'Parar e enviar'); botao.title = 'Parar e enviar (Enter)'; cp.hidden = true;
+  }
+  function modoParado() {
+    botao.className = 'botao parado'; botao.innerHTML = ICONE_MIC;
+    botao.setAttribute('aria-label', 'Ditar de novo'); botao.title = 'Ditar de novo';
+  }
+  var palavras = []; // um elemento por palavra: só as novas animam
+  function mostrarTexto(confirmado, parcial) {
+    var completo = (confirmado + parcial).trim();
+    var lista = completo ? completo.split(/\s+/) : [];
+    var nConf = confirmado.trim() ? confirmado.trim().split(/\s+/).length : 0;
+    for (var i = 0; i < lista.length; i++) {
+      var el = palavras[i];
+      if (!el) { el = document.createElement('span'); el.className = 'palavra'; palavras[i] = el; caixa.appendChild(el); }
+      if (el.textContent !== lista[i]) el.textContent = lista[i];
+      el.classList.toggle('parcial', i >= nConf);
+    }
+    while (palavras.length > lista.length) caixa.removeChild(palavras.pop());
+  }
+
+  // ---------- comunicação com o DESKTOP RBK ----------
   function enviar(terminou) {
     try {
       if (window.opener && !window.opener.closed) {
-        window.opener.postMessage({ tipo: 'ditado', texto: txt.value.trim(), final: !!terminou }, '*');
+        window.opener.postMessage({ tipo: 'ditado', texto: textoAtual.trim(), final: !!terminou }, '*');
         return true;
       }
     } catch (e) {}
     return false;
   }
-
   function terminar() { // manda o texto final uma única vez
     if (enviadoFinal) return true;
     var ok = enviar(true);
@@ -60,53 +104,146 @@
     return ok;
   }
 
-  function iniciar() {
-    if (!Rec) { estado.textContent = 'Este navegador não tem ditado por voz. Use o Chrome.'; return; }
-    base = txt.value ? txt.value.replace(/\s+$/, '') + ' ' : ''; final = '';
+  // ---------- reconhecimento de voz ----------
+  var impulso = 0; // usado nas barras se o navegador não deixar medir o som
+  function iniciarReconhecimento() {
+    if (!Rec) { estado.textContent = 'Este navegador não tem ditado por voz. Use o Chrome.'; modoParado(); return; }
+    base = textoAtual ? textoAtual.replace(/\s+$/, '') + ' ' : ''; final = '';
     rec = new Rec(); rec.lang = 'pt-BR'; rec.continuous = true; rec.interimResults = true;
     rec.onresult = function (e) {
       var parcial = '';
       for (var i = e.resultIndex; i < e.results.length; i++) {
         if (e.results[i].isFinal) final += e.results[i][0].transcript; else parcial += e.results[i][0].transcript;
       }
-      txt.value = base + pontuar(final + parcial).replace(/^\s+/, '');
+      var conf = pontuar(final).replace(/^\s+/, ''), tudo = pontuar(final + parcial).replace(/^\s+/, '');
+      var resto = '';
+      if (tudo.indexOf(conf) === 0) resto = tudo.slice(conf.length); else conf = tudo;
+      textoAtual = base + tudo;
+      mostrarTexto(base + conf, resto);
+      impulso = 0.35 + Math.random() * 0.5;
       enviar(false);
     };
     rec.onerror = function (e) {
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-        ativo = false;
-        estado.textContent = 'Permita o microfone: toque no cadeado, ao lado do endereço, e libere o microfone. Depois toque em Ditar de novo.';
-        parar.hidden = true; denovo.hidden = false;
+        ativo = false; modoParado();
+        estado.textContent = 'Microfone bloqueado. Toque no cadeado, ao lado do endereço, e permita.';
       } else if (e.error !== 'no-speech' && e.error !== 'aborted') { estado.textContent = 'Erro no microfone: ' + e.error; }
     };
-    rec.onend = function () { // o Chrome encerra sozinho após pausas longas: reinicia enquanto você não tocar em Parar
-      if (ativo) { try { iniciar(); } catch (e) {} }
+    rec.onend = function () { // o Chrome encerra sozinho após pausas longas: reinicia até você parar
+      if (ativo) { try { iniciarReconhecimento(); } catch (e) {} }
     };
     rec.start(); ativo = true; enviadoFinal = false;
-    parar.hidden = false; denovo.hidden = true; cp.hidden = true;
-    estado.textContent = 'Ouvindo… fale agora.';
+    modoOuvindo(); estado.textContent = 'Ouvindo. Enter envia, Esc cancela.';
   }
 
-  parar.onclick = function () {
+  function pararEEnviar() {
     ativo = false;
     try { rec.stop(); } catch (e) {}
     if (terminar()) { window.close(); return; }
-    estado.textContent = 'Não consegui enviar para o DESKTOP RBK. Toque em Copiar texto e cole lá na caixa.';
-    parar.hidden = true; cp.hidden = false; denovo.hidden = false;
-  };
+    modoParado(); cp.hidden = false;
+    estado.textContent = 'Não consegui enviar ao app.';
+  }
 
-  denovo.onclick = function () { try { iniciar(); } catch (e) {} };
+  botao.onclick = function () { if (ativo) pararEEnviar(); else { try { iniciarReconhecimento(); } catch (e) {} } };
 
   cp.onclick = function () {
-    txt.select();
-    (navigator.clipboard ? navigator.clipboard.writeText(txt.value) : Promise.reject()).catch(function () { document.execCommand('copy'); })
-      .then(function () { estado.textContent = 'Texto copiado.'; });
+    var t = textoAtual.trim();
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { estado.textContent = 'Texto copiado.'; },
+      function () { estado.textContent = 'Não consegui copiar.'; });
   };
 
-  // se você fechar a janela no X em vez de tocar em Parar, o texto final também é enviado
-  window.addEventListener('pagehide', function () { ativo = false; try { rec.stop(); } catch (e) {} terminar(); });
+  // ---------- medidor do microfone (barras) ----------
+  var audioCtx = null, analisador = null, fluxo = null, dados = null, semMedidor = false;
+  function iniciarMedidor() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { semMedidor = true; return; }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (s) {
+      fluxo = s;
+      var AC = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AC();
+      analisador = audioCtx.createAnalyser(); analisador.fftSize = 512;
+      audioCtx.createMediaStreamSource(s).connect(analisador);
+      dados = new Uint8Array(analisador.fftSize);
+    }).catch(function () { semMedidor = true; }); // o ditado continua, só sem o medidor real
+  }
+  function liberarMedidor() {
+    try { if (fluxo) fluxo.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+    try { if (audioCtx) audioCtx.close(); } catch (e) {}
+  }
 
-  window.addEventListener('load', function () { try { iniciar(); } catch (e) { estado.textContent = 'Não consegui iniciar o microfone: ' + e.message; } });
+  var g = tela.getContext('2d'), L = 0, A = 0, N = 0, historico = [], ultimo = 0;
+  var COR_ACENTO = getComputedStyle(document.documentElement).getPropertyValue('--acento').trim() || '#4fb3a5';
+  var COR_MUDO = getComputedStyle(document.documentElement).getPropertyValue('--mudo').trim() || '#8d9ba7';
+
+  function ajustarTela() {
+    var r = window.devicePixelRatio || 1;
+    L = tela.clientWidth; A = tela.clientHeight;
+    tela.width = Math.round(L * r); tela.height = Math.round(A * r);
+    g.setTransform(r, 0, 0, r, 0, 0);
+    N = Math.max(8, Math.floor(L / 7));
+    while (historico.length < N) historico.unshift(0);
+    historico = historico.slice(-N);
+  }
+
+  function nivel() {
+    if (analisador && dados) {
+      analisador.getByteTimeDomainData(dados);
+      var soma = 0;
+      for (var i = 0; i < dados.length; i++) { var v = (dados[i] - 128) / 128; soma += v * v; }
+      return Math.min(1, Math.sqrt(soma / dados.length) * 5);
+    }
+    if (semMedidor && impulso > 0) { var x = impulso; impulso = 0; return x; }
+    return 0;
+  }
+
+  function barra(x, y, w, h) {
+    if (g.roundRect) { g.beginPath(); g.roundRect(x, y, w, h, w / 2); g.fill(); } else { g.fillRect(x, y, w, h); }
+  }
+
+  function desenhar() {
+    g.clearRect(0, 0, L, A);
+    for (var i = 0; i < N; i++) {
+      var h = Math.max(4, historico[i] * (A - 4));
+      g.globalAlpha = ativo ? 0.3 + 0.7 * (i / N) : 0.35;
+      g.fillStyle = ativo && historico[i] > 0.06 ? COR_ACENTO : COR_MUDO;
+      barra(i * 7, (A - h) / 2, 4, h);
+    }
+    g.globalAlpha = 1;
+  }
+
+  function laco(t) {
+    requestAnimationFrame(laco);
+    if (t - ultimo > 55) {
+      ultimo = t;
+      var n = ativo ? nivel() : 0, anterior = historico[historico.length - 1] || 0;
+      historico.push(Math.max(n, anterior * 0.78)); historico.shift();
+    }
+    desenhar();
+  }
+
+  window.addEventListener('resize', ajustarTela);
+
+  // ---------- atalhos: Enter envia; Esc cancela ----------
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); pararEEnviar(); }
+    else if (e.key === 'Escape') {
+      e.preventDefault(); cancelado = true; ativo = false;
+      try { rec.stop(); } catch (err) {}
+      window.close();
+    }
+  });
+
+  // fechar no X também envia o texto (menos no Esc)
+  window.addEventListener('pagehide', function () {
+    ativo = false; try { rec.stop(); } catch (e) {}
+    if (!cancelado) terminar();
+    liberarMedidor();
+  });
+
+  window.addEventListener('load', function () {
+    window.focus(); ajustarTela(); requestAnimationFrame(laco);
+    iniciarMedidor();
+    try { iniciarReconhecimento(); } catch (e) { estado.textContent = 'Não consegui iniciar o microfone: ' + e.message; modoParado(); }
+  });
 </script>
 </body>
 </html>
