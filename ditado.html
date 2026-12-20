@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ditado por voz - DESKTOP RBK</title>
+<style>
+  :root { --fundo:#14181c; --painel:#1d2329; --linha:#2f3841; --texto:#e8edf1; --mudo:#93a1ad; --acento:#4fb3a5; --ruim:#e0735f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--fundo); color:var(--texto); font:16px/1.5 system-ui, sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:20px 16px; }
+  h1 { font-size:1.3rem; margin:0 0 4px; }
+  .mudo { color:var(--mudo); font-size:.92rem; margin:6px 0; }
+  textarea { width:100%; min-height:220px; margin:10px 0; background:var(--painel); color:var(--texto); border:1px solid var(--linha); border-radius:6px; padding:12px; font:inherit; resize:vertical; }
+  .acoes { display:flex; gap:10px; flex-wrap:wrap; }
+  button { font:inherit; font-weight:600; border:0; border-radius:6px; padding:12px 18px; cursor:pointer; background:var(--acento); color:#0c1412; }
+  button.sec { background:transparent; color:var(--texto); border:1px solid var(--linha); }
+  button.gravando { background:var(--ruim); color:#1c0d09; }
+  :focus-visible { outline:2px solid var(--acento); outline-offset:2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Ditado por voz</h1>
+  <p class="mudo" id="estado">Toque em Começar a ditar e fale.</p>
+  <textarea id="txt" placeholder="O texto aparece aqui enquanto você fala"></textarea>
+  <div class="acoes">
+    <button id="go">Começar a ditar</button>
+    <button class="sec" id="fim">Concluir e enviar</button>
+    <button class="sec" id="cp">Copiar</button>
+  </div>
+  <p class="mudo">Para pontuar, diga: vírgula, ponto final, ponto de interrogação, dois pontos ou nova linha.</p>
+</main>
+<script>
+  var txt = document.getElementById('txt'), estado = document.getElementById('estado'),
+      go = document.getElementById('go'), fim = document.getElementById('fim'), cp = document.getElementById('cp'),
+      Rec = window.SpeechRecognition || window.webkitSpeechRecognition, rec = null, ouvindo = false, base = '', final = '';
+
+  function pontuar(t) {
+    return t.replace(/\s*\bponto de interrogação\b/gi, '?').replace(/\s*\bponto de exclamação\b/gi, '!')
+      .replace(/\s*\bponto final\b/gi, '.').replace(/\s*\bvírgula\b/gi, ',').replace(/\s*\bdois pontos\b/gi, ':')
+      .replace(/\s*\b(?:nova linha|novo parágrafo)\b\s*/gi, '\n');
+  }
+
+  function enviar(terminou) {
+    try {
+      if (window.opener && !window.opener.closed) {
+        window.opener.postMessage({ tipo: 'ditado', texto: txt.value.trim(), final: !!terminou }, '*');
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function iniciar() {
+    if (!Rec) { estado.textContent = 'Este navegador não tem ditado por voz. Use o Chrome.'; return; }
+    base = txt.value ? txt.value.replace(/\s+$/, '') + ' ' : ''; final = '';
+    rec = new Rec(); rec.lang = 'pt-BR'; rec.continuous = true; rec.interimResults = true;
+    rec.onresult = function (e) {
+      var parcial = '';
+      for (var i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) final += e.results[i][0].transcript; else parcial += e.results[i][0].transcript;
+      }
+      txt.value = base + pontuar(final + parcial).replace(/^\s+/, '');
+      enviar(false);
+    };
+    rec.onerror = function (e) {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed')
+        estado.textContent = 'Permita o microfone: toque no cadeado, ao lado do endereço, e libere o microfone. Depois toque em Começar a ditar.';
+      else if (e.error !== 'no-speech' && e.error !== 'aborted') estado.textContent = 'Erro no microfone: ' + e.error;
+    };
+    rec.onend = function () {
+      ouvindo = false; go.textContent = 'Continuar a ditar'; go.classList.remove('gravando');
+      if (estado.textContent.indexOf('Ouvindo') === 0) estado.textContent = 'Ditado parado. Você pode editar o texto, continuar ou concluir.';
+    };
+    rec.start(); ouvindo = true; go.textContent = 'Parar'; go.classList.add('gravando');
+    estado.textContent = 'Ouvindo… fale agora.';
+  }
+
+  go.onclick = function () { if (ouvindo) rec.stop(); else iniciar(); };
+  fim.onclick = function () {
+    if (ouvindo) rec.stop();
+    if (enviar(true)) window.close();
+    else estado.textContent = 'Não consegui enviar para o DESKTOP RBK. Toque em Copiar e cole lá na caixa de texto.';
+  };
+  cp.onclick = function () {
+    txt.select();
+    (navigator.clipboard ? navigator.clipboard.writeText(txt.value) : Promise.reject()).catch(function () { document.execCommand('copy'); })
+      .then(function () { estado.textContent = 'Texto copiado.'; });
+  };
+  window.addEventListener('load', function () { try { iniciar(); } catch (e) {} });
+</script>
+</body>
+</html>
