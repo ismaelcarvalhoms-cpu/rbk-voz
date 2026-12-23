@@ -99,6 +99,13 @@ textarea.min{height:90px;margin-bottom:10px}
 .r1 i{font-style:normal;color:var(--sung)}
 .duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
 #cifra{display:inline-block;color:var(--sung);padding:12px 0;font-weight:600}
+#devb{display:flex;align-items:center;justify-content:center;gap:14px;width:100%;margin-top:18px;border-radius:18px;text-align:left}#devb small{display:block;font-size:13px;font-weight:500;color:var(--mid)}
+.rosto{width:46px;height:46px}#dev{width:min(400px,calc(100% - 32px));text-align:center}#dev .rosto{width:120px;height:120px}#dev p{font-size:17px;margin-bottom:18px}
+#dev>button{width:100%;margin-top:10px}.zap{display:flex;align-items:center;justify-content:center;min-height:54px;border-radius:999px;background:#1faa59;color:#04170b;font-weight:800;font-size:17px;text-decoration:none}
+#baixar{margin-top:14px;width:100%}
+#instala{width:min(400px,calc(100% - 32px));text-align:center}#instala img{border-radius:18px}#instala h2{margin-top:14px}#instala>button{width:100%;margin-top:10px}
+#passos{list-style:none;margin:16px 0 6px;padding:0;text-align:left}#passos li{display:grid;grid-template-columns:44px 1fr;gap:14px;align-items:center;margin-bottom:12px}
+#passos svg{width:44px;height:44px;padding:10px;border-radius:12px;background:var(--up2);color:var(--sung)}
 details{margin-top:20px}
 summary{cursor:pointer;font-weight:600;padding:12px 0}
 @media (max-height:480px){.b span,#msg{display:none}#mic svg{width:54px;height:54px;padding:15px}.b svg{margin-top:0;width:48px;height:48px;padding:12px}footer{padding-top:4px}}

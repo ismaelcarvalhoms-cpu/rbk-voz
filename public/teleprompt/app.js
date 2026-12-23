@@ -15,7 +15,7 @@ Quando eu canto a tela vem comigo
 Cada verso chega na hora certa
 Se eu parar ela espera por mim`;
 const novoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const inicial = () => ({ id: novoId(), title: 'Teste do microfone', text: EXEMPLO, times: null });
+const inicial = () => limpa({ title: 'Teste do microfone', text: EXEMPLO });
 
 /* Dados: ficam só neste aparelho */
 const limpa = s => ({
@@ -432,6 +432,50 @@ $('restaurar').onclick = () => {
     save(); build(); lista(); $('bk').value = ''; $('bkmsg').textContent = `${novas.length} música(s) restaurada(s).`;
   } catch { $('bkmsg').textContent = 'Esse texto não é uma cópia de músicas válida.'; }
 };
+
+/* Instalar: passo a passo no iPhone, botão no Android; aparece sozinho só na primeira visita */
+const ANDROID = /Android/.test(navigator.userAgent);
+let convite = null;
+const ICONE = {
+  mais: '<circle class="f" cx="5" cy="12" r="2"/><circle class="f" cx="12" cy="12" r="2"/><circle class="f" cx="19" cy="12" r="2"/>',
+  sobe: '<path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2"/>', soma: '<rect x="3.500" y="3.500" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/>',
+  ok: '<path d="M5 13l4 4L19 7"/>', tres: '<circle class="f" cx="12" cy="5" r="2"/><circle class="f" cx="12" cy="12" r="2"/><circle class="f" cx="12" cy="19" r="2"/>'
+};
+function passos(l) { $('passos').innerHTML = l.map(([i, t]) => `<li><svg viewBox="0 0 24 24" aria-hidden="true">${ICONE[i]}</svg><span>${t}</span></li>`).join(''); }
+function instalar() {
+  const dentro = IOS && /FBAN|FBAV|Instagram|WhatsApp/.test(navigator.userAgent);
+  $('ibaixar').hidden = !ANDROID;
+  $('imsg').textContent = dentro ? 'Primeiro abra este link no Safari. Depois siga os passos.' : IOS ? 'São três toques e ele vira um aplicativo.' : 'Ele abre direto da tela inicial, como um aplicativo.';
+  passos(IOS ? [['sobe', 'Toque em <b>Compartilhar</b>. Se não achar, toque antes nos três pontinhos.'], ['soma', 'Role e toque em <b>Adicionar à Tela de Início</b>.'], ['ok', 'Toque em <b>Adicionar</b>, no alto da tela.']] : []);
+  if ($('lista').open) $('lista').close();
+  $('instala').showModal();
+}
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); convite = e; passos([]); });
+addEventListener('appinstalled', () => { convite = null; $('baixar').hidden = true; if ($('instala').open) $('instala').close(); say('Aplicativo instalado.'); });
+$('ibaixar').onclick = async () => {
+  if (!convite) { passos([['tres', 'Toque nos <b>três pontinhos</b> do navegador.'], ['soma', 'Toque em <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.'], ['ok', 'Confirme em <b>Instalar</b>.']]); return; }
+  const c = convite; convite = null; c.prompt();
+  const r = await c.userChoice; if (r.outcome === 'accepted') $('instala').close();
+};
+$('idepois').onclick = () => $('instala').close();
+$('baixar').onclick = instalar;
+if ((IOS || ANDROID) && !APP) {
+  $('baixar').hidden = false;
+  let visto = '1'; try { visto = localStorage.getItem('instala-visto'); } catch {}
+  if (!visto) setTimeout(() => {
+    if (document.querySelector('dialog[open]')) return;
+    try { localStorage.setItem('instala-visto', '1'); } catch {}
+    instalar();
+  }, 2000);
+}
+
+/* Desenvolvedor */
+['devb', 'dev'].forEach(i => {
+  const r = document.querySelector('#abre .rosto')?.cloneNode(true); if (!r) return;
+  r.querySelector('mask').id = 'boca-' + i; r.querySelector('[mask]').setAttribute('mask', `url(#boca-${i})`); $(i).prepend(r);
+});
+$('devb').onclick = () => $('dev').showModal();
+$('devx').onclick = () => $('dev').close();
 
 build();
 say(SR ? 'Toque em Cantar, ou em qualquer verso.' : semVoz());
