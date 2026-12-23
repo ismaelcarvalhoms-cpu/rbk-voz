@@ -74,7 +74,7 @@ function show() {
   let n = LN.length - 1; while (n > 0 && LN[n] > p) n--;
   if (n !== line) {
     line = n;
-    els.forEach((e, i) => { e.className = 'l' + (i < n ? ' past' : i === n ? ' now' : ''); });
+    els.forEach((e, i) => { e.className = 'l' + (i < n - 1 ? ' past' : i < n ? ' past p1' : i === n ? ' now' : i <= n + 2 ? ' n' + (i - n) : ''); });
     center();
     if (recT) recording.push([Math.round(performance.now() - recT), n]);
   }
@@ -82,9 +82,25 @@ function show() {
 }
 function center() {
   const e = els[line], b = $('song'); if (!e) return;
-  const y = e.getBoundingClientRect().top - b.getBoundingClientRect().top + b.scrollTop - b.clientHeight * .25;
-  b.scrollTo({ top: y, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+  const topo = e.getBoundingClientRect().top - b.getBoundingClientRect().top + b.scrollTop;
+  alvo = Math.max(0, Math.min(b.scrollHeight - b.clientHeight, topo - b.clientHeight * .28));
+  if (matchMedia('(prefers-reduced-motion:reduce)').matches) { b.scrollTop = alvo; return; }
+  if (!anda) { pos = b.scrollTop; vel = 0; antes = 0; anda = requestAnimationFrame(desliza); }
 }
+// Deslize com amortecimento: muda de destino no meio do caminho sem tranco.
+let alvo = 0, pos = 0, vel = 0, anda = 0, antes = 0;
+const SUAVE = .3;
+function desliza(t) {
+  const dt = Math.min(.05, antes ? (t - antes) / 1000 : .016), o = 2 / SUAVE, x = o * dt;
+  antes = t;
+  const k = 1 / (1 + x + .48 * x * x + .235 * x * x * x), d = pos - alvo, m = (vel + o * d) * dt;
+  vel = (vel - o * m) * k; pos = alvo + (d + m) * k;
+  if (Math.abs(pos - alvo) < .4 && Math.abs(vel) < 4) { $('song').scrollTop = alvo; anda = 0; return; }
+  $('song').scrollTop = pos; anda = requestAnimationFrame(desliza);
+}
+for (const v of ['wheel', 'touchmove']) $('song').addEventListener(v, () => { cancelAnimationFrame(anda); anda = 0; }, { passive: true });
+const versoDe = q => { let n = LN.length - 1; while (n > 0 && LN[n] > q) n--; return n; };
+let duvida = -9;
 addEventListener('resize', () => center());
 function manual(n) {
   n = Math.max(0, Math.min(LN.length - 1, n)); hold = performance.now() + 900; p = LN[n] || 0;
@@ -132,7 +148,11 @@ function listen() {
     }
     if (!t.length) return;
     say('Ouvi: ' + t.slice(-6).join(' '));
-    const np = follow(W, p, t); if (np !== p) { p = np; show(); }
+    const np = follow(W, p, t); if (np === p) return;
+    // Salto de mais de um verso só vale quando a escuta confirma duas vezes.
+    const v = versoDe(np);
+    if (Math.abs(v - line) > 1 && Math.abs(v - duvida) > 1) { duvida = v; return; }
+    duvida = -9; p = np; show();
   };
   me.onerror = e => {
     if (me !== sr) return;
