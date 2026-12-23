@@ -15,12 +15,13 @@ Quando eu canto a tela vem comigo
 Cada verso chega na hora certa
 Se eu parar ela espera por mim`;
 const novoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const inicial = () => ({ id: novoId(), title: 'Teste do microfone', text: EXEMPLO, times: null });
+const inicial = () => limpa({ title: 'Teste do microfone', text: EXEMPLO });
 
 /* Dados: ficam só neste aparelho */
 const limpa = s => ({
   id: String(s.id || novoId()), title: String(s.title || 'Sem nome'), text: String(s.text || ''),
-  ...Object.fromEntries(['artist', 'composer', 'version', 'tone'].map(k => [k, String(s[k] || '')])),
+  ...Object.fromEntries(['artist', 'composer', 'version', 'tone', 'cor', 'parceiro'].map(k => [k, String(s[k] || '')])),
+  vozes: String(s.vozes || '').replace(/[^eot]/g, ''),
   times: Array.isArray(s.times) && s.times.length > 1 && s.times.every(t => Array.isArray(t) && t.length === 2 && t.every(Number.isFinite)) ? s.times : null
 });
 let st = { size: 36, cur: '', songs: [] };
@@ -32,17 +33,56 @@ if (!st.songs.length) st.songs = [inicial()];
 const atual = () => st.songs.find(s => s.id === st.cur) || st.songs[0];
 let salvou = true;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); salvou = true; } catch { salvou = false; } };
-const say = t => { $('msg').textContent = t; };
+const say = t => { $('msg').textContent = t; if (!t.startsWith('Ouvi')) mostra(); };
+
+/* Cor de cada música: forte, clara e a do ícone por cima */
+const CORES = {
+  azul: ['#2f6dff', '#79a6ff', '#fff'], verde: ['#0e8a43', '#5fd991', '#fff'], roxo: ['#7f45f0', '#b89aff', '#fff'], amarelo: ['#ffc21a', '#ffd66b', '#1c1500'],
+  rosa: ['#d62f80', '#ff8fc4', '#fff'], turquesa: ['#0b8494', '#62dcea', '#fff'], laranja: ['#cf4d08', '#ffa36c', '#fff'], branco: ['#f2f3f6', '#d5d9e3', '#0b0c10']
+};
+const NOMES = Object.keys(CORES);
+function tema(s) {
+  if (!CORES[s.cor]) s.cor = NOMES[Math.max(0, st.songs.indexOf(s)) % NOMES.length];
+  ['--blue', '--sung', '--on'].forEach((v, i) => document.documentElement.style.setProperty(v, CORES[s.cor][i]));
+}
+
+/* Botões somem sozinhos; um toque na tela traz de volta */
+var some = 0;
+function mostra() {
+  clearTimeout(some); document.body.classList.remove('oculta');
+  if (!recT) some = setTimeout(() => document.body.classList.add('oculta'), on || playing ? 3000 : 8000);
+}
+document.addEventListener('click', () => mostra());
+addEventListener('keydown', e => { if (e.key === 'Tab') mostra(); });
+
+/* Avisos de fim e de entrada */
+const nomeOutro = () => atual().parceiro || 'Outra pessoa';
+function avisa(n) {
+  const falta = TOT - 1 - SE[n], v = atual().vozes, a = $('aviso');
+  let t = TOT < 3 ? '' : falta === 0 ? 'Última estrofe' : falta === 1 ? 'Penúltima estrofe' : '';
+  if (v[n] === 'o' && v[n + 1] && v[n + 1] !== 'o') t = 'Sua vez em seguida';
+  if (t === a.textContent && !a.hidden) return;
+  a.hidden = true; a.textContent = t; a.className = t[0] === 'P' ? '' : 'forte';
+  if (t) { void a.offsetWidth; a.hidden = false; }
+}
+function etiqueta(n) {
+  const v = atual().vozes, m = document.createElement('small');
+  if (!v.includes('o') && !v.includes('t')) return '';
+  if (n && v[n] === v[n - 1] && SE[n] === SE[n - 1]) return '';
+  m.className = 'quem'; m.dataset.v = v[n] || 'e';
+  m.textContent = v[n] === 'o' ? nomeOutro() : v[n] === 't' ? 'Todos' : 'Você';
+  return m;
+}
 
 const resumo = s => [s.artist, s.tone && 'tom ' + s.tone].filter(Boolean).join(', ');
 
 /* Tela da letra */
-let W = [], LN = [], els = [], p = 0, line = -1, hold = 0;
+let SE = [], TOT = 0, W = [], LN = [], els = [], p = 0, line = -1, hold = 0;
 function build() {
   const { secs } = parse(atual().text), count = {}, seen = {}, box = $('song');
   const id = s => s.map(x => toWords(x).join(' ')).join('|');
   secs.forEach(s => { count[id(s)] = (count[id(s)] || 0) + 1; });
-  W = []; LN = []; els = []; box.textContent = '';
+  SE = []; TOT = secs.length; W = []; LN = []; els = []; box.textContent = '';
   for (const s of secs) {
     const k = id(s), d = document.createElement('section');
     d.className = 's' + (count[k] > 1 ? ' r' : '');
@@ -51,6 +91,8 @@ function build() {
       const t = document.createElement('small');
       t.textContent = `Repete, ${seen[k]} de ${count[k]}`; d.append(t);
     }
+    const falta = TOT - 1 - secs.indexOf(s);
+    if (TOT > 2 && falta < 2) { const f = document.createElement('small'); f.className = 'fim'; f.textContent = falta ? 'Penúltima estrofe' : 'Última estrofe'; d.append(f); }
     for (const x of s) {
       const e = document.createElement('div'), n = LN.length, from = W.length;
       e.className = 'l'; e.tabIndex = 0;
@@ -59,12 +101,14 @@ function build() {
         q.textContent = w; q.dataset.i = W.length; if (v) W.push(v); e.append(q, ' ');
       }
       if (W.length === from) W.push('');
-      LN.push(from); els.push(e); d.append(e);
-      e.onclick = () => manual(n);
+      LN.push(from); SE.push(secs.indexOf(s)); els.push(e);
+      e.dataset.v = atual().vozes[n] || 'e'; d.append(etiqueta(n), e);
+      e.onclick = () => { if (!document.body.classList.contains('oculta')) manual(n); };
       e.onkeydown = v => { if (v.key === 'Enter') { v.preventDefault(); manual(n); } };
     }
     box.append(d);
   }
+  tema(atual());
   $('ttl').textContent = atual().title;
   $('sub').textContent = resumo(atual());
   document.documentElement.style.setProperty('--f', st.size + 'px');
@@ -75,7 +119,7 @@ function show() {
   if (n !== line) {
     line = n;
     els.forEach((e, i) => { e.className = 'l' + (i < n - 1 ? ' past' : i < n ? ' past p1' : i === n ? ' now' : i <= n + 2 ? ' n' + (i - n) : ''); });
-    center();
+    center(); avisa(n);
     if (recT) recording.push([Math.round(performance.now() - recT), n]);
   }
   els[line]?.querySelectorAll('span').forEach(q => { q.className = +q.dataset.i < p ? 'd' : +q.dataset.i === p ? 'c' : ''; });
@@ -214,7 +258,7 @@ function buttons() {
   $('rec').lastElementChild.textContent = recT ? 'Terminar' : 'Gravar';
   $('play').disabled = !atual().times || !!recT;
   $('songs').disabled = !!recT;
-  setTimeout(center, 60);
+  setTimeout(center, 60); mostra();
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && (on || playing)) awake(true); });
 
@@ -238,21 +282,48 @@ function lista() {
         st.songs = st.songs.filter(x => x !== s); if (!st.songs.length) st.songs = [inicial()];
         save(); build(); lista();
       }));
+    d.style.setProperty('--c', (CORES[s.cor] || CORES[NOMES[st.songs.indexOf(s) % NOMES.length]])[0]);
     $('itens').append(d);
   }
 }
 $('songs').onclick = () => { lista(); $('bkmsg').textContent = ''; $('lista').showModal(); };
 $('fechar').onclick = () => $('lista').close();
 const CAMPOS = { name: 'title', artist: 'artist', composer: 'composer', version: 'version', tone: 'tone', txt: 'text' };
-let edit = null, vindo = null, pedido = 0;
+let edit = null, vindo = null, pedido = 0, cor = 'azul', vozes = '', pincel = 'o';
+for (const k of NOMES) {
+  const b = botao('', () => { cor = k; pintaCor(); guardaRascunho(); }); b.type = 'button'; b.dataset.cor = k;
+  b.style.background = CORES[k][0]; b.setAttribute('aria-label', k); $('cores').append(b);
+}
+const pintaCor = () => $('cores').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.cor === cor));
+const versosDe = t => parse(t).secs.flat();
+function listaVozes() {
+  const q = $('versos'), y = $('vozes').scrollTop, { secs } = parse($('txt').value); q.textContent = ''; let n = 0;
+  vozes = versosDe($('txt').value).map((x, i) => vozes[i] || 'e').join('');
+  const marca = (a, z) => { vozes = [...vozes].map((v, i) => i >= a && i < z ? pincel : v).join(''); listaVozes(); };
+  secs.forEach((s, i) => {
+    const a = n, z = n + s.length; q.append(botao(`Marcar a estrofe ${i + 1} toda`, () => marca(a, z), 'toda'));
+    for (const x of s) { const k = n++, b = botao(x, () => marca(k, k + 1), 'v'); b.dataset.v = vozes[k]; q.append(b); }
+  });
+  $('quem').querySelectorAll('button').forEach(b => { b.setAttribute('aria-pressed', b.dataset.v === pincel); if (b.dataset.v === 'o') b.textContent = $('parceiro').value.trim() || 'Outra'; });
+  $('vozes').scrollTop = y;
+}
+$('quem').querySelectorAll('button').forEach(b => { b.onclick = () => { pincel = b.dataset.v; listaVozes(); }; });
+$('parceiro').oninput = listaVozes;
+$('dividir').onclick = () => { if (!versosDe($('txt').value).length) { $('txt').focus(); return; } listaVozes(); $('vozes').showModal(); };
+$('soeu').onclick = () => { vozes = ''; listaVozes(); };
+$('vok').onclick = () => $('vozes').close();
+$('vozes').onclose = () => guardaRascunho();
 const cifra = () => { $('cifra').href = 'https://www.cifraclub.com.br/?q=' + encodeURIComponent(($('name').value + ' ' + $('artist').value).trim()); };
 const guardaRascunho = () => {
-  st.draft = { id: edit ? edit.id : '', vindo, v: Object.fromEntries(Object.entries(CAMPOS).map(([i, k]) => [k, $(i).value])) }; save(); cifra();
+  st.draft = { id: edit ? edit.id : '', vindo, v: Object.fromEntries(Object.entries(CAMPOS).map(([i, k]) => [k, $(i).value])) };
+  Object.assign(st.draft.v, { cor, vozes, parceiro: $('parceiro').value.trim() }); save(); cifra();
 };
 // s: música já salva; v: valores a mostrar; novo: { text, times } vindos da busca
 function editar(s, v, novo = null) {
   edit = s; vindo = novo; pedido++; v = v || s || {};
   for (const i in CAMPOS) $(i).value = v[CAMPOS[i]] || '';
+  cor = CORES[v.cor] ? v.cor : NOMES[st.songs.length % NOMES.length]; pintaCor();
+  vozes = v.vozes || ''; $('parceiro').value = v.parceiro || '';
   $('emsg').textContent = ''; cifra(); $('editor').showModal();
 }
 $('nova').onclick = () => editar(null);
@@ -266,6 +337,7 @@ $('ok').onclick = () => {
   if (!edit) { edit = { id: novoId(), times: null }; st.songs.push(edit); }
   if (edit.text !== text) edit.times = vindo && vindo.text === text ? vindo.times : null;
   for (const i in CAMPOS) edit[CAMPOS[i]] = i === 'txt' ? text : $(i).value.trim();
+  edit.cor = cor; edit.parceiro = $('parceiro').value.trim(); edit.vozes = vozes.length === x.secs.flat().length ? vozes : '';
   edit.title = edit.title || x.title || 'Sem nome'; st.cur = edit.id;
   semRascunho(); for (const d of ['editor', 'busca', 'lista']) if ($(d).open) $(d).close();
   build();
@@ -360,6 +432,50 @@ $('restaurar').onclick = () => {
     save(); build(); lista(); $('bk').value = ''; $('bkmsg').textContent = `${novas.length} música(s) restaurada(s).`;
   } catch { $('bkmsg').textContent = 'Esse texto não é uma cópia de músicas válida.'; }
 };
+
+/* Instalar: passo a passo no iPhone, botão no Android; aparece sozinho só na primeira visita */
+const ANDROID = /Android/.test(navigator.userAgent);
+let convite = null;
+const ICONE = {
+  mais: '<circle class="f" cx="5" cy="12" r="2"/><circle class="f" cx="12" cy="12" r="2"/><circle class="f" cx="19" cy="12" r="2"/>',
+  sobe: '<path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2"/>', soma: '<rect x="3.500" y="3.500" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/>',
+  ok: '<path d="M5 13l4 4L19 7"/>', tres: '<circle class="f" cx="12" cy="5" r="2"/><circle class="f" cx="12" cy="12" r="2"/><circle class="f" cx="12" cy="19" r="2"/>'
+};
+function passos(l) { $('passos').innerHTML = l.map(([i, t]) => `<li><svg viewBox="0 0 24 24" aria-hidden="true">${ICONE[i]}</svg><span>${t}</span></li>`).join(''); }
+function instalar() {
+  const dentro = IOS && /FBAN|FBAV|Instagram|WhatsApp/.test(navigator.userAgent);
+  $('ibaixar').hidden = !ANDROID;
+  $('imsg').textContent = dentro ? 'Primeiro abra este link no Safari. Depois siga os passos.' : IOS ? 'São três toques e ele vira um aplicativo.' : 'Ele abre direto da tela inicial, como um aplicativo.';
+  passos(IOS ? [['sobe', 'Toque em <b>Compartilhar</b>. Se não achar, toque antes nos três pontinhos.'], ['soma', 'Role e toque em <b>Adicionar à Tela de Início</b>.'], ['ok', 'Toque em <b>Adicionar</b>, no alto da tela.']] : []);
+  if ($('lista').open) $('lista').close();
+  $('instala').showModal();
+}
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); convite = e; passos([]); });
+addEventListener('appinstalled', () => { convite = null; $('baixar').hidden = true; if ($('instala').open) $('instala').close(); say('Aplicativo instalado.'); });
+$('ibaixar').onclick = async () => {
+  if (!convite) { passos([['tres', 'Toque nos <b>três pontinhos</b> do navegador.'], ['soma', 'Toque em <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.'], ['ok', 'Confirme em <b>Instalar</b>.']]); return; }
+  const c = convite; convite = null; c.prompt();
+  const r = await c.userChoice; if (r.outcome === 'accepted') $('instala').close();
+};
+$('idepois').onclick = () => $('instala').close();
+$('baixar').onclick = instalar;
+if ((IOS || ANDROID) && !APP) {
+  $('baixar').hidden = false;
+  let visto = '1'; try { visto = localStorage.getItem('instala-visto'); } catch {}
+  if (!visto) setTimeout(() => {
+    if (document.querySelector('dialog[open]')) return;
+    try { localStorage.setItem('instala-visto', '1'); } catch {}
+    instalar();
+  }, 2000);
+}
+
+/* Desenvolvedor */
+['devb', 'dev'].forEach(i => {
+  const r = document.querySelector('#abre .rosto')?.cloneNode(true); if (!r) return;
+  r.querySelector('mask').id = 'boca-' + i; r.querySelector('[mask]').setAttribute('mask', `url(#boca-${i})`); $(i).prepend(r);
+});
+$('devb').onclick = () => $('dev').showModal();
+$('devx').onclick = () => $('dev').close();
 
 build();
 say(SR ? 'Toque em Cantar, ou em qualquer verso.' : semVoz());
